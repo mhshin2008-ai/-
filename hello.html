@@ -1,0 +1,229 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>STARSHIP VOYAGER: HYPERDRIVE</title>
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Orbitron:wght@400;700&display=swap');
+        
+        body, html {
+            margin: 0; padding: 0; width: 100%; height: 100%;
+            overflow: hidden; background-color: #000;
+            font-family: 'Orbitron', sans-serif; color: #fff;
+        }
+
+        canvas { display: block; }
+
+        #ui {
+            position: absolute; top: 20px; left: 20px;
+            pointer-events: none; text-shadow: 0 0 10px #00f2ff;
+        }
+
+        .score-box { font-size: 24px; margin-bottom: 5px; }
+        .high-score { font-size: 14px; color: #aaa; }
+
+        #game-over {
+            position: absolute; top: 50%; left: 50%;
+            transform: translate(-50%, -50%); text-align: center;
+            background: rgba(0, 0, 0, 0.9); padding: 40px;
+            border: 2px solid #ff0055; border-radius: 20px;
+            box-shadow: 0 0 50px rgba(255, 0, 85, 0.3);
+            display: none; z-index: 100;
+        }
+
+        #game-over h1 { font-size: 48px; margin: 0; color: #ff0055; text-shadow: 0 0 20px #ff0055; }
+
+        .btn {
+            padding: 12px 30px; font-size: 18px; font-family: 'Orbitron', sans-serif;
+            background: #00f2ff; border: none; color: #000;
+            font-weight: bold; cursor: pointer; border-radius: 5px; margin-top: 20px;
+        }
+
+        #instructions {
+            position: absolute; bottom: 20px; left: 50%;
+            transform: translateX(-50%); color: rgba(255, 255, 255, 0.5);
+            font-size: 12px; text-align: center;
+        }
+    </style>
+</head>
+<body>
+    <div id="ui">
+        <div class="score-box">DISTANCE: <span id="current-score">0</span>m</div>
+        <div class="high-score">BEST: <span id="best-score">0</span>m</div>
+        <div id="speed-indicator" style="font-size: 12px; color: #00f2ff; margin-top: 5px;">WARP FACTOR: 1.0x</div>
+    </div>
+
+    <div id="game-over">
+        <h1>MISSION FAILED</h1>
+        <p>Your ship was destroyed in the nebula.</p>
+        <div style="font-size: 24px;">Score: <span id="final-score">0</span>m</div>
+        <button class="btn" onclick="resetGame()">RE-ENTRY</button>
+    </div>
+
+    <div id="instructions">USE MOUSE OR ARROW KEYS TO NAVIGATE</div>
+    <canvas id="gameCanvas"></canvas>
+
+    <script>
+        const canvas = document.getElementById('gameCanvas');
+        const ctx = canvas.getContext('2d');
+        const scoreEl = document.getElementById('current-score');
+        const bestEl = document.getElementById('best-score');
+        const finalScoreEl = document.getElementById('final-score');
+        const gameOverEl = document.getElementById('game-over');
+        const speedEl = document.getElementById('speed-indicator');
+
+        let width, height, score = 0, highScore = localStorage.getItem('starshipHighScore') || 0;
+        let gameActive = true, gameSpeed = 1.0;
+        
+        bestEl.textContent = Math.floor(highScore / 10);
+
+        let player = { x: 100, y: 0, width: 50, height: 30, targetY: 0, speed: 0.25 };
+        let obstacles = [], stars = [], particles = [];
+
+        function resize() {
+            width = canvas.width = window.innerWidth;
+            height = canvas.height = window.innerHeight;
+            player.y = player.targetY = height / 2;
+        }
+        window.addEventListener('resize', resize); resize();
+
+        window.addEventListener('mousemove', (e) => { if (gameActive) player.targetY = e.clientY; });
+        window.addEventListener('keydown', (e) => {
+            if (!gameActive) return;
+            if (e.key === 'ArrowUp' || e.key === 'w') player.targetY -= 60;
+            if (e.key === 'ArrowDown' || e.key === 's') player.targetY += 60;
+        });
+
+        for (let i = 0; i < 150; i++) {
+            stars.push({ x: Math.random() * width, y: Math.random() * height, size: Math.random() * 2, speed: Math.random() * 6 + 2 });
+        }
+
+        function createObstacle() {
+            const size = Math.random() * 60 + 20;
+            const isErratic = Math.random() < 0.3; // 30% 확률로 지그재그 장애물 생성
+            
+            obstacles.push({
+                x: width + 100,
+                y: Math.random() * height,
+                width: size,
+                height: size,
+                vx: (Math.random() * 6 + 7) * gameSpeed,
+                vy: isErratic ? (Math.random() - 0.5) * 10 * gameSpeed : 0,
+                isErratic: isErratic,
+                nextChange: Date.now() + 500,
+                color: isErratic ? '#a855f7' : `hsl(${Math.random() * 50 + 10}, 30%, 50%)`,
+                rotation: 0,
+                rotSpeed: (Math.random() - 0.5) * 0.15
+            });
+        }
+
+        function createParticle(x, y, color) {
+            for (let i = 0; i < 10; i++) {
+                particles.push({ x, y, vx: (Math.random() - 0.5) * 10, vy: (Math.random() - 0.5) * 10, life: 1.0, color });
+            }
+        }
+
+        function update() {
+            if (!gameActive) return;
+
+            // 점수 및 속도 증가
+            score += 1 * gameSpeed;
+            gameSpeed += 0.0002; // 시간이 지날수록 점점 빨라짐
+            scoreEl.textContent = Math.floor(score / 10);
+            speedEl.textContent = `WARP FACTOR: ${gameSpeed.toFixed(2)}x`;
+
+            player.y += (player.targetY - player.y) * player.speed;
+            if (player.y < 20) player.y = 20;
+            if (player.y > height - 20) player.y = height - 20;
+
+            stars.forEach(star => {
+                star.x -= star.speed * gameSpeed;
+                if (star.x < 0) { star.x = width; star.y = Math.random() * height; }
+            });
+
+            if (Math.random() < 0.04) createObstacle();
+
+            obstacles.forEach((obs, index) => {
+                obs.x -= obs.vx;
+                obs.y += obs.vy;
+                obs.rotation += obs.rotSpeed;
+
+                // 지그재그 방향 전환
+                if (obs.isErratic && Date.now() > obs.nextChange) {
+                    obs.vy = (Math.random() - 0.5) * 15 * gameSpeed;
+                    obs.nextChange = Date.now() + 400 + Math.random() * 600;
+                }
+
+                // 화면 밖으로 나가지 않게 튕기기 (지그재그용)
+                if (obs.y < 0 || obs.y > height) obs.vy *= -1;
+
+                const pdx = (player.x + 25) - (obs.x + obs.width/2);
+                const pdy = (player.y) - (obs.y + obs.height/2);
+                if (Math.sqrt(pdx*pdx + pdy*pdy) < (25 + obs.width/2) - 10) endGame();
+                if (obs.x < -150) obstacles.splice(index, 1);
+            });
+
+            particles.forEach((p, index) => {
+                p.x += p.vx; p.y += p.vy; p.life -= 0.02;
+                if (p.life <= 0) particles.splice(index, 1);
+            });
+
+            if (Math.random() > 0.5) {
+                particles.push({ x: player.x - 10, y: player.y, vx: -5 * gameSpeed, vy: (Math.random() - 0.5) * 2, life: 0.5, color: '#00f2ff' });
+            }
+        }
+
+        function draw() {
+            ctx.clearRect(0, 0, width, height);
+            ctx.fillStyle = "#fff";
+            stars.forEach(star => {
+                ctx.globalAlpha = star.speed / 6;
+                ctx.fillRect(star.x, star.y, star.size, star.size);
+            });
+            ctx.globalAlpha = 1.0;
+
+            particles.forEach(p => {
+                ctx.fillStyle = p.color; ctx.globalAlpha = p.life;
+                ctx.beginPath(); ctx.arc(p.x, p.y, 2, 0, Math.PI * 2); ctx.fill();
+            });
+            ctx.globalAlpha = 1.0;
+
+            obstacles.forEach(obs => {
+                ctx.save();
+                ctx.translate(obs.x + obs.width/2, obs.y + obs.height/2);
+                ctx.rotate(obs.rotation);
+                ctx.fillStyle = obs.color;
+                if (obs.isErratic) { ctx.shadowBlur = 20; ctx.shadowColor = "#a855f7"; }
+                ctx.fillRect(-obs.width/2, -obs.height/2, obs.width, obs.height);
+                ctx.restore();
+            });
+
+            if (gameActive) {
+                ctx.save(); ctx.translate(player.x, player.y);
+                ctx.fillStyle = "#fff"; ctx.shadowBlur = 20; ctx.shadowColor = "#00f2ff";
+                ctx.beginPath(); ctx.moveTo(40, 0); ctx.lineTo(-10, -15); ctx.lineTo(0, 0); ctx.lineTo(-10, 15); ctx.closePath(); ctx.fill();
+                ctx.restore();
+            }
+        }
+
+        function gameLoop() { update(); draw(); requestAnimationFrame(gameLoop); }
+
+        function endGame() {
+            gameActive = false;
+            createParticle(player.x, player.y, "#ff0055");
+            if (score > highScore) { highScore = score; localStorage.setItem('starshipHighScore', highScore); }
+            finalScoreEl.textContent = Math.floor(score / 10);
+            gameOverEl.style.display = 'block';
+        }
+
+        function resetGame() {
+            score = 0; gameSpeed = 1.0; obstacles = []; particles = []; gameActive = true;
+            gameOverEl.style.display = 'none';
+            player.y = player.targetY = height / 2;
+        }
+
+        gameLoop();
+    </script>
+</body>
+</html>
